@@ -58,6 +58,7 @@ This firmware connects to the remote as a Central, translates or passes through 
 | --- | --- | --- |
 | Remote (upstream) | Xiaomi Bluetooth Remote 2 Pro (RC003) | ✅ Verified on real hardware (13 keys + battery) |
 | Remote (upstream) | China Mobile voice remote (`CMCC_Voice_Remote`) | ✅ Verified end to end on real hardware, **some physical keys don't respond** (see [`docs/CMCC-BLE-REMOTE.md`](docs/CMCC-BLE-REMOTE.md)) |
+| Remote (upstream) | China Telecom IPTV voice remote (`Dlife-RC0002B` / advertised as `电信语音遥控`) | ✅ Key learning verified on the contribution branch; requires the scoped compatibility logic in this branch (see [`docs/CONTRIBUTION-NOTES.md`](docs/CONTRIBUTION-NOTES.md)) |
 | Host (downstream) | Windows 10 / 11 | ✅ Verified on real hardware (keyboard + media keys + Bluetooth off/on + multi-host switching) |
 | Host (downstream) | Linux / macOS | Not verified; standard Bluetooth HID, should work in principle — feedback welcome |
 | Host (downstream) | iPhone / iPad / iOS | ✅ Verified on real hardware (keyboard + media keys + multi-host switching, see [`docs/PAIRING.md`](docs/PAIRING.md)) |
@@ -97,6 +98,8 @@ Flashing, Wi-Fi setup, and key remapping all happen in the browser — **no soft
 - [`docs/PITFALLS.md`](docs/PITFALLS.md) — hard-won gotchas (the most valuable part of open-sourcing this)
 - [`docs/RELEASING.md`](docs/RELEASING.md) — firmware release process, artifact list, naming contract
 - [`docs/AUTH.md`](docs/AUTH.md) — history of the auth design (why it became a 30-minute window)
+- [`docs/NATIVE-USB-CDC.md`](docs/NATIVE-USB-CDC.md) — native USB boards vs boards with an external USB-serial chip
+- [`docs/CONTRIBUTION-NOTES.md`](docs/CONTRIBUTION-NOTES.md) — fixes, compatibility firmware, and verification results in this contribution branch
 
 ### Research archive ("why we didn't build it")
 

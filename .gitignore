@@ -42,3 +42,6 @@ firmware/MiRemoteBridge/version_local.h
 # is kept; release.yml overwrites this directory every release.
 !firmware-dist/latest/*.bin
 
+# Contribution-branch firmware artifacts (kept separate from official latest/).
+!firmware-dist/contrib/*.bin
+

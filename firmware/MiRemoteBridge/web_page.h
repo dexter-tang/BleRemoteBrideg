@@ -330,9 +330,13 @@ snapshot into a 1024-byte buffer and hand it to a 768-byte frame buffer, which
 dropped it without a word and left the page stuck on "waiting to read" forever.
 Anything that must fit in one frame must stay small. */
 function req(u,m){
-return fetch(u,{cache:'no-store',method:m||'GET',headers:m==='POST'?{'X-MRB-Slot':String(selectedSlot)}:{}}).then(function(r){
+var c=typeof AbortController==='function'?new AbortController():null;
+var timer=c?setTimeout(function(){c.abort()},8000):0;
+return fetch(u,{cache:'no-store',method:m||'GET',signal:c?c.signal:undefined,headers:m==='POST'?{'X-MRB-Slot':String(selectedSlot)}:{}}).then(function(r){
+if(timer)clearTimeout(timer);
 return r.json().catch(function(){throw new Error('HTTP '+r.status)}).then(function(j){
-if(!r.ok)throw new Error((j&&j.error)||('HTTP '+r.status));return j})})}
+if(!r.ok)throw new Error((j&&j.error)||('HTTP '+r.status));return j})},function(e){
+if(timer)clearTimeout(timer);throw e})}
 function pulse(raw){if(!raw)return;Array.prototype.forEach.call($('rmArt').children,function(e){
 if(+e.dataset.r===raw){e.classList.add('pulse');setTimeout(function(){e.classList.remove('pulse')},260)}})}
 function wsMessage(j){
@@ -549,10 +553,12 @@ async function slotAction(action,slot){
 }$('slots').onclick=e=>{const b=e.target.closest('[data-slot]');if(b&&+b.dataset.slot!==selectedSlot)slotAction('select',+b.dataset.slot)};
 const pairing=document.createElement('dialog');pairing.innerHTML='<div class="dh"><h2 data-t="pairT">Choose remote</h2><button class="btn" id="pairClose" data-t="close">Close</button></div><div class="db"><p data-t="pairP">Put the remote into pairing mode, then pick it below; devices are sorted by signal strength. While scanning, only the name and MAC are known. SN/CEMI/CMIIT appear after connecting, if the device exposes them through the standard BLE device information service.</p><div id="nearby"></div></div><div class="da"><button class="btn" id="scanRefresh" data-t="rescan">Rescan</button></div>';document.body.append(pairing);
 $('pairClose').onclick=()=>pairing.close();
+let nearbyTimer=0;
+pairing.addEventListener('close',function(){if(nearbyTimer)clearInterval(nearbyTimer);nearbyTimer=0});
 async function nearby(){if(!S.on)return;try{const rows=await req('/api/nearby');$('nearby').innerHTML=rows.map(r=>'<p><button class="btn" data-address="'+esc(r.address)+'" data-type="'+r.type+'">'+esc(r.name||t('unnamed','Unnamed device'))+'<br>MAC: '+esc(r.address)+' · '+r.rssi+' dBm<br>'+t('snHint','SN/CEMI/CMIIT: read after connecting')+'</button></p>').join('')||t('searching','Searching — rescan in a moment')}catch(e){toast(err(e))}}
 $('scanRefresh').onclick=nearby;
 $('nearby').onclick=async e=>{const b=e.target.closest('[data-address]');if(!b||!S.on||S.busy)return;S.busy=true;btns();try{await req('/api/connect?address='+b.dataset.address+'&type='+b.dataset.type,'POST');pairing.close();toast(t('connectingSel','Connecting to the selected remote'))}catch(e){toast(err(e))}finally{S.busy=false;btns()}};
-$('pairRemote').onclick=async()=>{if(S.on&&confirm(t('confirmAdd','Put the new remote into pairing mode first. Start scanning and add it to this slot?'))){await slotAction('add',selectedSlot);if(!slots[selectedSlot].address){pairing.showModal();nearby();setTimeout(()=>{if(pairing.open)nearby()},3000)}}};
+$('pairRemote').onclick=async()=>{if(S.on&&confirm(t('confirmAdd','Put the new remote into pairing mode first. Start scanning and add it to this slot?'))){await slotAction('add',selectedSlot);if(!slots[selectedSlot].address){pairing.showModal();nearby();if(nearbyTimer)clearInterval(nearbyTimer);nearbyTimer=setInterval(function(){if(pairing.open)nearby();else{clearInterval(nearbyTimer);nearbyTimer=0}},2000)}}};
 
 $('deleteRemote').onclick=()=>{if(S.on&&confirm(t('confirmDel','Remove this slot\'s device pairing? The keys and shortcuts discovered for it are deleted too; you can add it again later.')))return slotAction('delete',selectedSlot)};
 discovered.onclick=e=>{const b=e.target.closest('[data-learned]');if(b)openSlotEditor(+b.dataset.learned)};

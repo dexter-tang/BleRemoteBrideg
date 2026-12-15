@@ -191,7 +191,17 @@ function Invoke-BridgeBuild {
     }
     $versionChanged = ($previous -ne $effective)
 
-    $arguments = @('--config-file', $Paths.Config, 'compile', '--fqbn', $Paths.Fqbn,
+    $fqbn = $Paths.Fqbn
+    if ($CdcOnBoot) {
+        # Use the board-menu option, not --build-property: the ESP32 core defines
+        # build.extra_flags.esp32c3 explicitly, which overrides a generic
+        # build.extra_flags passed on the command line. CDCOnBoot=cdc is the
+        # supported way to make Serial the native USB CDC port on a C3 board
+        # that has no USB-to-UART bridge chip.
+        $fqbn += ',CDCOnBoot=cdc'
+    }
+
+    $arguments = @('--config-file', $Paths.Config, 'compile', '--fqbn', $fqbn,
                    '--output-dir', $OutputDir)
 
     if ($Clean -or $versionChanged) {
@@ -205,10 +215,6 @@ function Invoke-BridgeBuild {
     }
 
     if ($CdcOnBoot) {
-        # On boards with no USB-to-UART bridge chip, `Serial` has to be the
-        # native USB CDC port instead of UART0.
-        $arguments += '--build-property'
-        $arguments += 'build.extra_flags=-DARDUINO_USB_MODE=1 -DARDUINO_USB_CDC_ON_BOOT=1'
         Write-Host 'Build option: USB CDC on boot (native USB serial)' -ForegroundColor Yellow
     }
 

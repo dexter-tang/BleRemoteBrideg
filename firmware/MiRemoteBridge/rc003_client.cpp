@@ -51,6 +51,7 @@
 
 #include "ble_bonds.h"
 #include "config.h"
+#include "compat_ble_client.h"
 #include "event_bus.h"
 #include "key_definitions.h"
 #include "keymap.h"
@@ -88,6 +89,7 @@ St s_state = St::IDLE;
 volatile bool s_slotBusy = false;
 volatile bool s_slotPaused = false;
 uint8_t s_slotTarget = 0, s_slotAction = 0;
+uint32_t s_slotRequestedAt = 0;
 const char *s_slotError = "";
 
 // Set when a stored upstream link key is confirmed dead, cleared when a later
@@ -689,6 +691,9 @@ bool discoverAndSubscribe() {
   // security or key-mapping paths.
   const bool cmccSingleReportProbe = s_connectedName.indexOf("CMCC_Voice_Remote") >= 0;
   const bool xiaomiRemote = !cmccSingleReportProbe && isXiaomiRemoteName(s_connectedName);
+  const bool dlifeRemote = !cmccSingleReportProbe &&
+      (s_connectedName.indexOf("电信语音遥控") >= 0 || s_connectedName.equalsIgnoreCase("Dlife-RC0002B"));
+  const bool retryReportSubscription = xiaomiRemote || dlifeRemote;
   if (cmccSingleReportProbe) BR_LOGW(kTagGatt, "compat probe: CMCC single HID report");
 
   // Two passes over the discovered services, and the order is not cosmetic:
@@ -747,12 +752,17 @@ bool discoverAndSubscribe() {
             // discovery too early (ATT error 0x10D). A short retry avoids
             // advertising a half-armed Xiaomi link and is cheaper than making
             // the user wait for a full scan cycle.
-            if (!reportSubscribed && xiaomiRemote) {
-              vTaskDelay(pdMS_TO_TICKS(60));
+            // The Dlife remote sometimes answers the first few descriptor
+            // discoveries with ATT errors (0x103 / 0x10A), so its key report
+            // can be missed entirely. Keep the Xiaomi retry unchanged and give
+            // this one a few short, name-scoped retries.
+            const int maxRetries = dlifeRemote ? 4 : (xiaomiRemote ? 1 : 0);
+            for (int attempt = 0; !reportSubscribed && retryReportSubscription && attempt < maxRetries; ++attempt) {
+              vTaskDelay(pdMS_TO_TICKS(dlifeRemote ? 80 * (attempt + 1) : 60));
               reportSubscribed = s_notifyHandleCount < 8 &&
                   subscribeNative(s_client->getConnId(), ch->getHandle(), endHandle, ch->canNotify());
-              if (reportSubscribed) BR_LOGI(kTagGatt, "HID report subscription recovered on retry");
             }
+            if (reportSubscribed && retryReportSubscription) BR_LOGI(kTagGatt, "HID report subscription recovered on retry");
             if (reportSubscribed) {
               s_notifyHandles[s_notifyHandleCount++]={ch->getHandle(),false};
               s_charReport = ch;
@@ -867,6 +877,15 @@ bool connectToAddress(const String &addrText, uint8_t addrType) {
   if(!settings::hasRc003()) {s_newPeer=addrText;s_newPeerType=addrType;}
   s_connectAttempts++;
 
+  // Per-peer compatibility: only this operator remote drops the link on the
+  // stock early MTU exchange. Match by advertised name, never by MAC, so any
+  // other remote keeps the unchanged library behavior.
+  bleClientSkipMtuExchange = false;
+  const String matchName = s_connectedName.length() ? s_connectedName
+      : (settings::hasRc003() ? settings::rc003Name() : String(""));
+  if (matchName.indexOf("电信语音遥控") >= 0 || matchName.equalsIgnoreCase("Dlife-RC0002B")) {
+    bleClientSkipMtuExchange = true;
+  }
   // The timeout argument of BLEClient::connect() is ignored by this library
   // version (see BRIDGE_CONNECT_LIB_TIMEOUT_MS), so the attempt below runs on
   // the library's own 30 s clock. Say so up front: on the bench the resulting
@@ -1312,10 +1331,16 @@ bool discardUnassigned(const String &address, uint8_t type) {
   if(address.length()!=17 || type>1) return false;
   for(uint8_t i=0;i<3;i++) {String saved,name;uint8_t t;settings::slotInfo(i,saved,name,t);if(saved.equalsIgnoreCase(address)&&t==type)return true;}
   BLEAddress peer(address,type);ble_addr_t native{};native.type=type;memcpy(native.val,peer.getNative(),6);
-  ble_gap_conn_desc info{};if(!ble_gap_conn_find_by_addr(&native,&info))return false;
-  const bool ok=ble_bonds::removePeer(peer)>0;
-  BR_LOGI(kTag,"discard temporary peer %s type=%u result=%d",address.c_str(),type,ok);
-  return ok;
+  ble_gap_conn_desc info{};
+  const bool connected = ble_gap_conn_find_by_addr(&native,&info);
+  // Best-effort cleanup of a peer that never made it into a slot. A failed
+  // pairing usually leaves no live link, and sometimes no bond either - both
+  // are already the desired state. Returning false in that case used to park
+  // the central task here forever (s_newPeer never cleared), which also froze
+  // every later slot operation started from the web page.
+  const int removed = ble_bonds::removePeer(peer);
+  BR_LOGI(kTag,"discard temporary peer %s type=%u connected=%d remove=%d",address.c_str(),type,connected,removed);
+  return true;
 }
 bool slotBusy() { return s_slotBusy; }
 const char *slotError() { return s_slotError; }
@@ -1326,12 +1351,24 @@ bool requestSlot(uint8_t slot, uint8_t action) {
   // This also lets a second click replace an add/select that is still waiting
   // for BLE to stop.
   s_slotTarget=slot; s_slotAction=action; s_slotError="";
+  s_slotRequestedAt=millis();
   s_slotPaused=false; s_slotBusy=true;
   cancelCentralOperation();
   return true;
 }
 void serviceSlot() {
-  if (!s_slotBusy || !s_slotPaused || event_bus::pending() || !hid_server::slotSwitchSafe()) return;
+  if (!s_slotBusy) return;
+  // A slot handoff must never leave the page polling forever. If the central
+  // task cannot reach its paused point (for example a BLE disconnect never
+  // completes), abort the request and report it instead of holding busy=true.
+  if (millis() - s_slotRequestedAt > 10000) {
+    BR_LOGW(kTag, "slot operation timed out - keeping the current configuration");
+    s_slotError="槽位操作超时，请重试";
+    s_slotPaused=false; s_slotBusy=false;
+    hid_server::ensureAdvertising();
+    return;
+  }
+  if (!s_slotPaused || event_bus::pending() || !hid_server::slotSwitchSafe()) return;
   bridge::releaseAllKeys();
   BLEDevice::stopAdvertising();
   const uint8_t old=settings::activeSlot();
@@ -1523,7 +1560,7 @@ size_t nearbyCount() {
   size_t n = 0;
   portENTER_CRITICAL(&s_nearbyMux);
   for (size_t i = 0; i < kNearbyMax; i++) {
-    if (s_nearby[i].used && nowMs()-s_nearby[i].lastSeenMs<30000) n++;
+    if (s_nearby[i].used && nowMs()-s_nearby[i].lastSeenMs<120000) n++;
   }
   portEXIT_CRITICAL(&s_nearbyMux);
   return n;
@@ -1533,10 +1570,10 @@ bool nearbyAt(size_t index, String *address, uint8_t *addrType, String *name, in
   NearbyEntry entry{};bool ok=false;
   portENTER_CRITICAL(&s_nearbyMux);
   for(size_t i=0;i<kNearbyMax;i++) {
-    if(!s_nearby[i].used || nowMs()-s_nearby[i].lastSeenMs>=30000) continue;
+    if(!s_nearby[i].used || nowMs()-s_nearby[i].lastSeenMs>=120000) continue;
     size_t rank=0;
     for(size_t j=0;j<kNearbyMax;j++) {
-      if(!s_nearby[j].used || nowMs()-s_nearby[j].lastSeenMs>=30000) continue;
+      if(!s_nearby[j].used || nowMs()-s_nearby[j].lastSeenMs>=120000) continue;
       if(s_nearby[j].rssi>s_nearby[i].rssi || (s_nearby[j].rssi==s_nearby[i].rssi && j<i)) rank++;
     }
     if(rank==index) {entry=s_nearby[i];ok=true;break;}

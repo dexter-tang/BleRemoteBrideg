@@ -1,0 +1,43 @@
+diff --git a/libraries/BLE/src/BLEClient.h b/libraries/BLE/src/BLEClient.h
+--- a/libraries/BLE/src/BLEClient.h
++++ b/libraries/BLE/src/BLEClient.h
+@@ -91,6 +91,12 @@
+ /**
+  * @brief A model of a %BLE client.
+  */
++// Targeted compatibility switch: when true, BLEClient finishes the GAP connect
++// handshake without sending an MTU exchange request. Some operator HID remotes
++// drop the link on that early request. Firmware sets this only for the peer
++// that needs it; the default (false) preserves the stock behavior.
++extern bool bleClientSkipMtuExchange;
++
+ class BLEClient {
+ public:
+   /***************************************************************************
+diff --git a/libraries/BLE/src/BLEClient.cpp b/libraries/BLE/src/BLEClient.cpp
+--- a/libraries/BLE/src/BLEClient.cpp
++++ b/libraries/BLE/src/BLEClient.cpp
+@@ -51,6 +51,8 @@
+ #include "BLEDevice.h"
+ #include "esp32-hal-log.h"
+ #include "BLESecurity.h"
++
++bool bleClientSkipMtuExchange = false;
+ 
+ /***************************************************************************
+  *                           Bluedroid includes                            *
+@@ -1168,6 +1170,14 @@
+ 
+         client->m_conn_id = event->connect.conn_handle;
+ 
++        // Targeted compatibility path: firmware enables this only for peers
++        // whose advertised name matches the affected remote. Every other
++        // device keeps the stock MTU exchange.
++        if (bleClientSkipMtuExchange) {
++          if (pTaskData) BLEUtils::taskRelease(*pTaskData, 0);
++          client->m_pTaskData = nullptr;
++          return 0;
++        }
+         rc = ble_gattc_exchange_mtu(client->m_conn_id, nullptr, nullptr);
+         if (rc != 0) {
+           log_e("BLEClient", "MTU exchange error; rc=%d %s", rc, BLEUtils::returnCodeToString(rc));

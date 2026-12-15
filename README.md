@@ -58,6 +58,7 @@
 | --- | --- | --- |
 | 遥控器（上游） | 小米蓝牙遥控器 2 Pro（RC003） | ✅ 实测（13 键 + 电量） |
 | 遥控器（上游） | 中国移动语音遥控器（`CMCC_Voice_Remote`） | ✅ 实测端到端可用，**部分物理键无响应**（详见 [`docs/CMCC-BLE-REMOTE.md`](docs/CMCC-BLE-REMOTE.md)） |
+| 遥控器（上游） | 中国电信 IPTV 语音遥控（`Dlife-RC0002B` / `电信语音遥控`） | ✅ 贡献分支实测可学习按键；需要本分支的定向兼容逻辑（详见 [`docs/CONTRIBUTION-NOTES.md`](docs/CONTRIBUTION-NOTES.md)） |
 | 主机（下游） | Windows 10 / 11 | ✅ 实测（键盘 + 媒体键 + 蓝牙关开 + 多多主机切换） |
 | 主机（下游） | Linux / macOS | 未验证；标准蓝牙 HID，理论可用，欢迎反馈 |
 | 主机（下游） | iPhone / iPad / iOS | ✅ 实测（键盘 + 媒体键 + 多主机切换，详见 [`docs/PAIRING.md`](docs/PAIRING.md)） |
@@ -97,6 +98,8 @@
 - [`docs/PITFALLS.md`](docs/PITFALLS.md) — 踩坑实录（开源最值钱的部分）
 - [`docs/RELEASING.md`](docs/RELEASING.md) — 固件发布流程、产物清单、命名契约
 - [`docs/AUTH.md`](docs/AUTH.md) — 认证机制设计历史（为什么改成 30 分钟窗口）
+- [`docs/NATIVE-USB-CDC.md`](docs/NATIVE-USB-CDC.md) — 原生 USB 口开发板与外接串口板的构建区别
+- [`docs/CONTRIBUTION-NOTES.md`](docs/CONTRIBUTION-NOTES.md) — 本贡献分支的修复清单、兼容固件与验证结果
 
 ### 调研档案（"为什么不做"）
 
